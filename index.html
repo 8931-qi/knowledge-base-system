@@ -716,8 +716,17 @@ function detailView(doc){
     var md = doc.fileContent ? simpleMD(doc.fileContent) : getMD(doc.id);
     return '<div class="md-preview">'+md+'</div>';
   }
-  // Word: download only
-  if(doc.type==='word') return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><h3>暂不支持在线预览</h3><p>Word 文档暂不支持直接在浏览器中预览，请下载后使用本地软件查看。</p><button class="btn btn-primary" onclick="downloadFile(\''+doc.id+'\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下载 Word 文档</button></div>';
+  // Word / Office (Excel/PPT): online preview via Microsoft Office Viewer (free, no API key)
+  if(doc.type==='word'||doc.type==='office'){
+    var onm = doc.type==='word'?'Word 文档':'办公文档';
+    var ovExt = ((doc.file_name||'').split('.').pop()||'').toLowerCase();
+    var ovOK = ['docx','doc','docm','dotx','dotm','rtf','odt','xlsx','xls','xlsm','xlsb','ods','pptx','ppt','ppsx','ppsm','pptm','potx','potm','pps','pot'].indexOf(ovExt)>-1;
+    if(doc.file_url && ovOK){
+      var ov = 'https://view.officeapps.live.com/op/view.aspx?src='+encodeURIComponent(doc.file_url);
+      return '<div style="border:1px solid var(--border);border-radius:8px;overflow:hidden"><iframe src="'+ov+'" style="width:100%;height:75vh;border:none" allowfullscreen></iframe></div><div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="btn btn-primary btn-sm" onclick="downloadFile(\''+doc.id+'\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> 下载'+onm+'</button></div>';
+    }
+    return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><h3>暂不支持在线预览</h3><p>'+onm+'暂不支持直接在浏览器中预览，请下载后使用本地软件查看。</p><button class="btn btn-primary" onclick="downloadFile(\''+doc.id+'\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下载 '+onm+'</button></div>';
+  }
   // Audio: play in browser
   if(doc.type==='audio'){
     if(doc.fileBlob||doc.file_url) return '<div style="border:1px solid var(--border);border-radius:8px;background:#fff;padding:40px 24px;text-align:center"><audio controls src="'+(doc.file_url||doc.fileBlob)+'" style="width:100%;max-width:480px"></audio><p style="font-size:13px;color:var(--muted);margin-top:16px">'+esc(doc.title)+'（'+(doc.size||'')+'）</p></div>';
@@ -732,8 +741,8 @@ function detailView(doc){
   if(doc.type==='code' && doc.fileContent){
     return '<div style="border:1px solid var(--border);border-radius:8px;background:#fff;padding:24px;white-space:pre-wrap;font-family:monospace;font-size:13px;line-height:1.6;max-height:600px;overflow:auto">'+esc(doc.fileContent)+'</div>';
   }
-  // Archive / Installer / Office / Other binary files: download only
-  if(doc.type==='zip'||doc.type==='exe'||doc.type==='office'||doc.type==='file'){
+  // Archive / Installer / Other binary files: download only
+  if(doc.type==='zip'||doc.type==='exe'||doc.type==='file'){
     var nm = {zip:'压缩包',exe:'安装包',office:'办公文档',file:'文件'}[doc.type];
     return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg><h3>暂不支持在线预览</h3><p>'+nm+'暂不支持直接在浏览器中预览，请下载后使用本地软件查看。</p><button class="btn btn-primary" onclick="downloadFile(\''+doc.id+'\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下载 '+nm+'</button></div>';
   }
