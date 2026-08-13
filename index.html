@@ -199,6 +199,9 @@ textarea.input{resize:vertical;min-height:80px}
         <div style="padding:4px 16px"><hr style="border:none;border-top:1px solid var(--border)"></div>
         <div id="tree-root"></div>
       </nav>
+      <div id="tree-admin" class="hidden" style="padding:8px 12px;border-top:1px solid var(--border);flex-shrink:0">
+        <button class="btn btn-outline btn-sm w-full" onclick="showAddDir(null)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> 新建目录</button>
+      </div>
       <div class="sidebar-footer">
         <div class="sidebar-user">
           <div class="avatar" id="uavatar" style="background:var(--primary)">管</div>
@@ -309,12 +312,14 @@ function doLogin(e){
     $('uavatar').style.background='var(--primary)';
     $('urole').textContent='管理员';
     $('urole').style.color='var(--primary)';
+    $('tree-admin').classList.remove('hidden');
   } else {
     $('uname').textContent='游客';
     $('uavatar').textContent='游';
     $('uavatar').style.background='#0369a1';
     $('urole').textContent='游客';
     $('urole').style.color='#0369a1';
+    $('tree-admin').classList.add('hidden');
   }
   buildTree();
   goHome();
@@ -326,6 +331,7 @@ function doLogout(){
   $('sel-account').value='admin';
   setPwdDefault();
   $('login-err').classList.add('hidden');
+  $('tree-admin').classList.add('hidden');
   toast('已退出登录');
 }
 
@@ -403,7 +409,11 @@ function renderDir(id){
   var adm = admin();
   el.innerHTML = '<a class="back-link" href="#" onclick="goHome();return false"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>返回首页</a>' +
     '<div class="page-header" style="border:none;padding:0;margin-bottom:20px"><h1><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:#3b82f6"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'+esc(dir.name)+'</h1>' +
-    (adm?'<button class="btn btn-primary btn-sm" onclick="showAdd(\''+id+'\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增</button>':'') +
+    (adm?'<div style="display:flex;gap:8px;flex-wrap:wrap">'+
+      '<button class="btn btn-outline btn-sm" onclick="showAddDir(\''+id+'\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg> 新建子目录</button>'+
+      '<button class="btn btn-primary btn-sm" onclick="showAdd(\''+id+'\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> 新增</button>'+
+      '<button class="btn btn-danger btn-sm" onclick="delDir(\''+id+'\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg> 删除目录</button>'+
+      '</div>':'') +
     '</div>'+
     (subs.length?'<div style="margin-bottom:24px"><p style="font-size:13px;font-weight:500;color:var(--muted);margin-bottom:8px">子目录</p><div class="grid grid-cols-2 grid-cols-3 grid-cols-4 gap-3">'+
       subs.map(function(s){return '<div class="card dir-card card-hover" onclick="goDir(\''+s.id+'\')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg><span class="truncate">'+esc(s.name)+'</span></div>'}).join('')+
@@ -439,6 +449,85 @@ function detailView(doc){
   if(doc.type==='md'||doc.type==='note') return '<div class="md-preview">'+getMD(doc.id)+'</div>';
   if(doc.type==='word') return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><h3>暂不支持在线预览</h3><p>Word 文档暂不支持直接在浏览器中预览，请下载后使用本地软件查看。</p><button class="btn btn-primary" onclick="alert(\'开始下载\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下载 Word 文档</button></div>';
   return '<div style="border:1px solid var(--border);border-radius:8px;background:#fff;padding:24px;white-space:pre-wrap;font-family:monospace;font-size:13px">'+(doc.desc||'暂无内容')+'</div>';
+}
+
+// ============================================================
+// DIRECTORY ADD / DELETE (admin)
+// ============================================================
+var ndir = 100;
+
+function dirOptions(selId){
+  var opts = '<option value="">根目录（顶级）</option>';
+  allDirs.forEach(function(d){ opts += '<option value="'+d.id+'"'+(d.id===selId?' selected':'')+'>'+esc(d.name)+'</option>'; });
+  return opts;
+}
+
+function showAddDir(parentId){
+  if(!admin())return;
+  var ov = document.createElement('div');
+  ov.className='modal-overlay';
+  ov.id='adddir-overlay';
+  ov.innerHTML = '<div class="modal"><div class="modal-header"><h3><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg> 新建目录</h3><button class="btn btn-ghost" style="padding:6px;border-radius:6px" onclick="this.closest(\'.modal-overlay\').remove()"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>' +
+    '<div class="modal-body"><div><label style="font-size:13px;font-weight:500;display:block;margin-bottom:6px">目录名称</label><input class="input" id="adddir-name" maxlength="30" placeholder="请输入目录名称"></div>' +
+    '<div><label style="font-size:13px;font-weight:500;display:block;margin-bottom:6px">上级目录</label><select class="input" id="adddir-parent">'+dirOptions(parentId||'')+'</select></div></div>' +
+    '<div class="modal-footer"><button class="btn btn-outline" onclick="this.closest(\'.modal-overlay\').remove()">取消</button><button class="btn btn-primary" onclick="submitAddDir()">创建</button></div></div>';
+  document.body.appendChild(ov);
+  $('adddir-name').focus();
+}
+
+function submitAddDir(){
+  var name = $('adddir-name').value.trim();
+  var parent = $('adddir-parent').value;
+  if(!name){toast('请输入目录名称','error');return}
+  if(parent && !allDirs.find(function(d){return d.id===parent})){toast('上级目录不存在','error');return}
+  var id = 'd'+(++ndir);
+  var dir = {id:id,name:name,parent:parent||null,ch:[]};
+  if(parent){
+    var p = allDirs.find(function(d){return d.id===parent});
+    p.ch.push(dir);
+  } else {
+    DIRS.push(dir);
+  }
+  rebuildDirs();buildTree();
+  $('adddir-overlay').remove();
+  toast('目录「'+name+'」已创建');
+  var cur = (window.location.hash.match(/^#\/dir\/(.+)$/)||[])[1];
+  if(cur) renderDir(cur);
+}
+
+function collectDirIds(id){
+  var ids=[id];
+  var d = allDirs.find(function(x){return x.id===id});
+  if(d&&d.ch) d.ch.forEach(function(c){ ids = ids.concat(collectDirIds(c.id)); });
+  return ids;
+}
+
+function removeDirNode(list, did){
+  for(var i=list.length-1;i>=0;i--){
+    if(list[i].id===did){ list.splice(i,1); return true; }
+    if(list[i].ch && removeDirNode(list[i].ch, did)) return true;
+  }
+  return false;
+}
+
+function delDir(id){
+  if(!admin())return;
+  var d = allDirs.find(function(x){return x.id===id});
+  if(!d)return;
+  var ids = collectDirIds(id);
+  var subCount = ids.length-1;
+  var docCount = ITEMS.filter(function(x){return ids.indexOf(x.dir)>-1}).length;
+  var msg = '确定要删除目录「'+d.name+'」吗？';
+  if(subCount>0) msg += '\n\n该目录下有 '+subCount+' 个子目录';
+  if(docCount>0) msg += (subCount>0?'、':'该目录下有 ')+docCount+' 个文档';
+  if(subCount>0||docCount>0) msg += '，将一并删除！';
+  msg += '\n此操作不可恢复！';
+  if(!confirm(msg))return;
+  removeDirNode(DIRS, id);
+  ITEMS = ITEMS.filter(function(x){return ids.indexOf(x.dir)===-1});
+  rebuildDirs();buildTree();
+  toast('目录「'+d.name+'」已删除');
+  goHome();
 }
 
 // ============================================================
