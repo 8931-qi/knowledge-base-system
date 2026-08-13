@@ -468,7 +468,7 @@ function uploadCloudFile(file, path, cb, opts){
   var safePath = path.split('/').map(encodeURIComponent).join('/');
   fetch(b+'/storage/v1/object/kb-files/'+safePath, {
     method:'POST',
-    headers:{'apikey':KB.key,'Authorization':'Bearer '+KB.key,'Content-Type':file.type||'application/octet-stream','x-upsert':'true'},
+    headers:{'apikey':KB.key,'Authorization':'Bearer '+KB.key,'Content-Type':file.type||'application/octet-stream'},
     body:file
   }).then(function(r){
     if(r.ok||r.status===200||r.status===201){
