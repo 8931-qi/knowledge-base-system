@@ -766,7 +766,7 @@ function downloadFile(id){
     var a = document.createElement('a');
     a.href = src;
     var ext = {pdf:'.pdf',md:'.md',word:'.docx',txt:'.txt',image:'.png',note:'.txt',zip:'.zip',exe:'.exe',office:'.xlsx',code:'.txt',audio:'.mp3',video:'.mp4',file:'.bin'}[doc.type]||'.txt';
-    a.download = doc.fileName || (doc.title+ext);
+    a.download = doc.file_name || doc.fileName || (doc.title+ext);
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -923,14 +923,15 @@ function submitAdd(dirId){
     var id = 'i'+(++nid);
     var today = new Date().toISOString().slice(0,10);
     var blobUrl = URL.createObjectURL(f);
-    var item = {id:id,title:title,desc:desc,type:type,size:size,dir:dirId,date:today,fileBlob:blobUrl,fileName:f.name,downloads:0};
+    var item = {id:id,title:title,desc:desc,type:type,size:size,dir:dirId,date:today,fileBlob:blobUrl,file_name:f.name,downloads:0};
     var tasks = [];
     if(KB.url&&KB.key){ // 云端模式：文件先上传到云端存储，关闭网页后依然可预览/下载
       tasks.push(new Promise(function(res){
         var attempts = 0;
         var tryUpload = function(){
           attempts++;
-          uploadCloudFile(f, id+'/'+f.name, function(err,url){
+          // 云端 key 不允许中文等非 ASCII 字符，因此用 id+扩展名 作为存储路径（纯 ASCII），原始文件名存 file_name；无扩展名时兜底 .file
+          uploadCloudFile(f, id+(ext?'.'+ext:'.file'), function(err,url){
             if(!err){ item.file_url = url; res(true); return; }
             if(attempts < 2){ tryUpload(); return; }
             // 重试仍失败 → 自动降级为本地存储（文件在本设备可预览/下载，关闭后失效）
