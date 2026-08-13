@@ -380,8 +380,9 @@ function fetchCloudData(){
 }
 
 // 全量保存到云端（管理员每次增删改后调用）
-function saveCloud(cb){
+function saveCloud(cb, attempt){
   cb = cb||function(){};
+  attempt = attempt||1;
   if(!KB.url||!KB.key){ cb(); return; }
   var payload = {
     pwd: KB.pwd,
@@ -393,10 +394,22 @@ function saveCloud(cb){
   };
   fetch(cloudBase()+'/rest/v1/rpc/kb_save_all',{method:'POST',headers:kbHeaders(),body:JSON.stringify(payload)})
     .then(function(r){
-      if(!r.ok) toast('云端保存失败（'+(r.status||'')+'），请重试','error');
+      if(!r.ok){
+        // 读取响应体以便诊断，409/5xx 等自动重试一次
+        r.text().then(function(txt){
+          console.error('saveCloud failed attempt='+attempt, 'status='+r.status, 'body='+txt);
+          if(attempt===1 && (r.status===409 || r.status>=500)){
+            setTimeout(function(){ saveCloud(cb, 2); }, 1500);
+          } else {
+            toast('云端保存失败（'+(r.status||'')+'），请重试','error');
+            cb();
+          }
+        }).catch(function(){ toast('云端保存失败（'+(r.status||'')+'），请重试','error'); cb(); });
+        return;
+      }
       cb();
     })
-    .catch(function(){ toast('云端保存失败，请检查网络','error'); cb(); });
+    .catch(function(e){ console.error('saveCloud network error', e); toast('云端保存失败，请检查网络','error'); cb(); });
 }
 
 // 登录时加载云端数据（云端为空时自动写入演示数据）
