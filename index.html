@@ -426,11 +426,18 @@ function loadCloud(cb){
     DIRS = nestDirs(dirs); rebuildDirs();
     ITEMS = items;
     applyCloudFields();
-    nid = 100;
-    ITEMS.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) nid=Math.max(nid,parseInt(m[1],10)); });
+    restoreIds();
     lastCloudSig = cloudSignature();
     cb();
   }).catch(function(){ KB.on=false; cb(); });
+}
+
+// 从云端数据恢复自增 ID 计数器（避免刷新后新建目录/文档与云端已有 ID 冲突）
+function restoreIds(){
+  nid = 100;
+  ndir = 100;
+  ITEMS.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) nid=Math.max(nid,parseInt(m[1],10)); });
+  allDirs.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) ndir=Math.max(ndir,parseInt(m[1],10)); });
 }
 
 // 云端字段 → 本地字段（description→desc, content→fileContent）
@@ -456,6 +463,8 @@ function syncCloud(){
   fetchCloudData().then(function(res){
     var dirs=res[0], items=res[1];
     if(!dirs.length&&!items.length) return;
+    // 如果用户正在新增/编辑，不要覆盖本地状态，避免保存冲突或编辑丢失
+    if($('add-overlay')||$('adddir-overlay')||document.querySelector('.modal-overlay')) return;
     var ds = (dirs||[]).map(function(f){return {id:f.id,name:f.name,parent:f.parent||null};}).sort(function(a,b){return a.id<b.id?-1:1});
     var is = (items||[]).slice().sort(function(a,b){return (a.id||'')<(b.id||'')?-1:1}).map(sigItem);
     var sig = JSON.stringify(ds)+'||'+JSON.stringify(is);
@@ -463,8 +472,7 @@ function syncCloud(){
     DIRS = nestDirs(dirs); rebuildDirs();
     ITEMS = items;
     applyCloudFields();
-    nid = 100;
-    ITEMS.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) nid=Math.max(nid,parseInt(m[1],10)); });
+    restoreIds();
     lastCloudSig = sig;
     if($('page-app') && !$('page-app').classList.contains('hidden')){
       buildTree();
