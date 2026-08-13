@@ -332,6 +332,163 @@ var ITEMS = [
 ];
 
 // ============================================================
+// CLOUD SYNC (Supabase 云端同步)
+// ============================================================
+// 在下方填入你的 Supabase 项目地址与匿名密钥后，管理员的所有修改
+// 都会保存到云端数据库，任何设备/任何浏览器的游客打开都能实时看到。
+var KB = {
+  url: 'https://cmwelstwhogbkyekzcha.supabase.co',  // Supabase Project URL
+  key: 'sb_publishable_fCZwEWPKRA8Y53yryef3sQ_z-DoT84j', // Supabase anon public key
+  pwd: '987654' // 管理员口令（与登录密码保持一致）
+};
+var lastCloudSig = '';
+
+function cloudBase(){ return (KB.url||'').replace(/\/+$/,''); }
+
+function kbHeaders(){
+  return {'apikey':KB.key,'Authorization':'Bearer '+KB.key,'Content-Type':'application/json'};
+}
+
+// 目录树扁平化（保存到云端用）
+function flattenDirs(list,out){
+  out = out||[];
+  (list||[]).forEach(function(d){
+    out.push({id:d.id,name:d.name,parent:d.parent||null});
+    if(d.ch&&d.ch.length) flattenDirs(d.ch,out);
+  });
+  return out;
+}
+
+// 扁平目录重建嵌套树（从云端加载用）
+function nestDirs(flat){
+  (flat||[]).forEach(function(f){ f.ch=[]; f.parent=f.parent||null; });
+  var roots=[];
+  (flat||[]).forEach(function(f){
+    var p = f.parent ? (flat.find(function(x){return x.id===f.parent})||null) : null;
+    if(p) p.ch.push(f); else roots.push(f);
+  });
+  return roots;
+}
+
+// 拉取云端数据（目录 + 文档）
+function fetchCloudData(){
+  var b = cloudBase();
+  return Promise.all([
+    fetch(b+'/rest/v1/kb_dirs?select=id,name,parent&order=sort_order', {headers:kbHeaders()}).then(function(r){return r.ok?r.json():[]}).catch(function(){return[]}),
+    fetch(b+'/rest/v1/kb_items?select=*&order=created_at', {headers:kbHeaders()}).then(function(r){return r.ok?r.json():[]}).catch(function(){return[]})
+  ]);
+}
+
+// 全量保存到云端（管理员每次增删改后调用）
+function saveCloud(cb){
+  cb = cb||function(){};
+  if(!KB.url||!KB.key){ cb(); return; }
+  var payload = {
+    pwd: KB.pwd,
+    dirs: flattenDirs(DIRS),
+    items: ITEMS.map(function(d){
+      return {id:d.id,title:d.title,desc:d.desc||'',type:d.type,size:d.size,dir:d.dir,date:d.date,
+              downloads:d.downloads||0,content:d.fileContent||'',file_url:d.file_url||'',file_name:d.file_name||''};
+    })
+  };
+  fetch(cloudBase()+'/rest/v1/rpc/kb_save_all',{method:'POST',headers:kbHeaders(),body:JSON.stringify(payload)})
+    .then(function(r){
+      if(!r.ok) toast('云端保存失败（'+(r.status||'')+'），请重试','error');
+      cb();
+    })
+    .catch(function(){ toast('云端保存失败，请检查网络','error'); cb(); });
+}
+
+// 登录时加载云端数据（云端为空时自动写入演示数据）
+function loadCloud(cb){
+  cb = cb||function(){};
+  if(!KB.url||!KB.key){ cb(); return; }
+  fetchCloudData().then(function(res){
+    var dirs=res[0], items=res[1];
+    KB.on = true;
+    if(!dirs.length&&!items.length){ // 首次使用 → 把当前演示数据写入云端
+      saveCloud(function(){ loadCloud(cb); });
+      return;
+    }
+    DIRS = nestDirs(dirs); rebuildDirs();
+    ITEMS = items;
+    applyCloudFields();
+    nid = 100;
+    ITEMS.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) nid=Math.max(nid,parseInt(m[1],10)); });
+    lastCloudSig = cloudSignature();
+    cb();
+  }).catch(function(){ KB.on=false; cb(); });
+}
+
+// 云端字段 → 本地字段（description→desc, content→fileContent）
+function applyCloudFields(){
+  ITEMS.forEach(function(d){
+    if(d.description!==undefined) d.desc = d.description;
+    d.fileContent = d.content||d.fileContent;
+    d.fileBlob = null;
+  });
+}
+
+// 数据指纹（轮询对比用，按 id 排序保证稳定）
+function cloudSignature(){
+  var ds = flattenDirs(DIRS).slice().sort(function(a,b){return a.id<b.id?-1:1});
+  var is = ITEMS.slice().sort(function(a,b){return (a.id||'')<(b.id||'')?-1:1}).map(sigItem);
+  return JSON.stringify(ds)+'||'+JSON.stringify(is);
+}
+function sigItem(d){ return [d.id,d.title,(d.desc!==undefined?d.desc:d.description)||'',d.type,d.size,d.dir,d.date,d.downloads||0,d.file_url||''].join('~'); }
+
+// 后台静默同步：游客也能自动看到管理员的最新修改
+function syncCloud(){
+  if(!KB.on) return;
+  fetchCloudData().then(function(res){
+    var dirs=res[0], items=res[1];
+    if(!dirs.length&&!items.length) return;
+    var ds = (dirs||[]).map(function(f){return {id:f.id,name:f.name,parent:f.parent||null};}).sort(function(a,b){return a.id<b.id?-1:1});
+    var is = (items||[]).slice().sort(function(a,b){return (a.id||'')<(b.id||'')?-1:1}).map(sigItem);
+    var sig = JSON.stringify(ds)+'||'+JSON.stringify(is);
+    if(sig===lastCloudSig) return;
+    DIRS = nestDirs(dirs); rebuildDirs();
+    ITEMS = items;
+    applyCloudFields();
+    nid = 100;
+    ITEMS.forEach(function(d){ var m=String(d.id||'').match(/(\d+)$/); if(m) nid=Math.max(nid,parseInt(m[1],10)); });
+    lastCloudSig = sig;
+    if($('page-app') && !$('page-app').classList.contains('hidden')){
+      buildTree();
+      var h = window.location.hash.slice(1);
+      if(h) routeHash(); else goHome();
+    }
+  }).catch(function(){});
+}
+
+// 上传文件到云端存储，成功后返回公开访问地址
+function uploadCloudFile(file, path, cb){
+  var b = cloudBase();
+  fetch(b+'/storage/v1/object/kb-files/'+encodeURIComponent(path), {
+    method:'POST',
+    headers:{'apikey':KB.key,'Authorization':'Bearer '+KB.key,'Content-Type':file.type||'application/octet-stream','x-upsert':'true'},
+    body:file
+  }).then(function(r){
+    if(r.ok||r.status===200) cb(null, b+'/storage/v1/object/public/kb-files/'+encodeURIComponent(path));
+    else cb(new Error('status '+r.status), null);
+  }).catch(function(e){ cb(e, null); });
+}
+
+// 下载次数 +1（公开接口，游客下载也能累加并同步给所有人）
+function kbBump(id){
+  if(!KB.url||!KB.key) return;
+  fetch(cloudBase()+'/rest/v1/rpc/kb_bump_downloads',{method:'POST',headers:kbHeaders(),body:JSON.stringify({doc_id:id})}).catch(function(){});
+}
+
+// 每 20 秒自动同步一次（管理员与游客的浏览器都会）
+setInterval(function(){
+  if(!KB.on||document.hidden) return;
+  if($('add-overlay')||$('adddir-overlay')) return;
+  syncCloud();
+}, 20000);
+window.addEventListener('focus', function(){ if(KB.on) syncCloud(); });
+
+// ============================================================
 // STATE
 // ============================================================
 var USER = 'admin';
@@ -397,8 +554,10 @@ function doLogin(e){
     $('tree-admin').classList.add('hidden');
     $('header-add-dir').classList.add('hidden');
   }
-  buildTree();
-  goHome();
+  loadCloud(function(){
+    buildTree();
+    goHome();
+  });
 }
 
 function doLogout(){
@@ -527,17 +686,17 @@ function renderDoc(id){
 }
 
 function detailView(doc){
-  // PDF: real preview if blob URL exists, otherwise mockup
+  // PDF: real preview if file exists (cloud URL or local blob), otherwise mockup
   if(doc.type==='pdf'){
-    if(doc.fileBlob){
-      return '<div style="border:1px solid var(--border);border-radius:8px;overflow:hidden"><iframe src="'+doc.fileBlob+'" style="width:100%;height:75vh;border:none"></iframe></div>';
+    if(doc.fileBlob||doc.file_url){
+      return '<div style="border:1px solid var(--border);border-radius:8px;overflow:hidden"><iframe src="'+(doc.file_url||doc.fileBlob)+'" style="width:100%;height:75vh;border:none"></iframe></div>';
     }
     return '<div class="pdf-toolbar"><button class="btn btn-ghost btn-sm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="5" y1="12" x2="19" y2="12"/></svg></button><span style="font-size:13px">100%</span><button class="btn btn-ghost btn-sm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button><div class="sep"></div><button class="btn btn-ghost btn-sm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="15" y1="18" x2="9" y2="12"/><line x1="9" y1="12" x2="15" y2="6"/></svg></button><input type="text" value="1" class="input" style="width:48px;height:32px;text-align:center;font-size:13px"><span style="font-size:13px;color:var(--muted)">/ 8</span><button class="btn btn-ghost btn-sm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="9" y1="18" x2="15" y2="12"/><line x1="15" y1="12" x2="9" y2="6"/></svg></button></div><div class="pdf-viewer"><div class="pdf-pg"><h1 style="font-size:20px;font-weight:700;margin-bottom:16px">'+esc(doc.title)+'</h1><p style="margin-bottom:12px">本文档为 PDF 格式在线预览效果演示。</p><p style="margin-bottom:12px">使用工具栏可翻页、缩放。</p><p style="color:var(--muted)">（上传真实PDF文件后可在此预览完整内容）</p></div></div>';
   }
   // Image: real preview
   if(doc.type==='image'){
-    if(doc.fileBlob){
-      return '<div class="img-preview"><img src="'+doc.fileBlob+'" alt="'+esc(doc.title)+'"></div>';
+    if(doc.fileBlob||doc.file_url){
+      return '<div class="img-preview"><img src="'+(doc.file_url||doc.fileBlob)+'" alt="'+esc(doc.title)+'"></div>';
     }
     return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><h3>图片预览</h3><p>上传图片后将在此处显示预览。</p></div>';
   }
@@ -550,12 +709,12 @@ function detailView(doc){
   if(doc.type==='word') return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><h3>暂不支持在线预览</h3><p>Word 文档暂不支持直接在浏览器中预览，请下载后使用本地软件查看。</p><button class="btn btn-primary" onclick="downloadFile(\''+doc.id+'\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>下载 Word 文档</button></div>';
   // Audio: play in browser
   if(doc.type==='audio'){
-    if(doc.fileBlob) return '<div style="border:1px solid var(--border);border-radius:8px;background:#fff;padding:40px 24px;text-align:center"><audio controls src="'+doc.fileBlob+'" style="width:100%;max-width:480px"></audio><p style="font-size:13px;color:var(--muted);margin-top:16px">'+esc(doc.title)+'（'+(doc.size||'')+'）</p></div>';
+    if(doc.fileBlob||doc.file_url) return '<div style="border:1px solid var(--border);border-radius:8px;background:#fff;padding:40px 24px;text-align:center"><audio controls src="'+(doc.file_url||doc.fileBlob)+'" style="width:100%;max-width:480px"></audio><p style="font-size:13px;color:var(--muted);margin-top:16px">'+esc(doc.title)+'（'+(doc.size||'')+'）</p></div>';
     return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg><h3>音频播放</h3><p>上传音频文件后可在此在线播放。</p></div>';
   }
   // Video: play in browser
   if(doc.type==='video'){
-    if(doc.fileBlob) return '<div style="border:1px solid var(--border);border-radius:8px;background:#000;padding:16px"><video controls src="'+doc.fileBlob+'" style="width:100%;max-height:70vh;border-radius:6px;display:block"></video></div>';
+    if(doc.fileBlob||doc.file_url) return '<div style="border:1px solid var(--border);border-radius:8px;background:#000;padding:16px"><video controls src="'+(doc.file_url||doc.fileBlob)+'" style="width:100%;max-height:70vh;border-radius:6px;display:block"></video></div>';
     return '<div class="unsupported"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg><h3>视频播放</h3><p>上传视频文件后可在此在线播放。</p></div>';
   }
   // Code: plain text preview
@@ -591,9 +750,10 @@ function downloadFile(id){
   var doc = ITEMS.find(function(d){return d.id===id});
   if(!doc)return;
   doc.downloads = (doc.downloads||0)+1;
-  if(doc.fileBlob){
+  var src = doc.file_url || doc.fileBlob;
+  if(src){
     var a = document.createElement('a');
-    a.href = doc.fileBlob;
+    a.href = src;
     var ext = {pdf:'.pdf',md:'.md',word:'.docx',txt:'.txt',image:'.png',note:'.txt',zip:'.zip',exe:'.exe',office:'.xlsx',code:'.txt',audio:'.mp3',video:'.mp4',file:'.bin'}[doc.type]||'.txt';
     a.download = doc.fileName || (doc.title+ext);
     document.body.appendChild(a);
@@ -603,6 +763,8 @@ function downloadFile(id){
   } else {
     toast('文件下载已开始（演示文档）');
   }
+  // 同步下载次数到云端（游客也能累加，所有人可见）
+  kbBump(id);
   // Re-render if currently viewing this doc
   var cur = (window.location.hash.match(/^#\/doc\/(.+)$/)||[])[1];
   if(cur===id) renderDoc(id);
@@ -648,6 +810,7 @@ function submitAddDir(){
   rebuildDirs();buildTree();
   $('adddir-overlay').remove();
   toast('目录「'+name+'」已创建');
+  saveCloud();
   var cur = (window.location.hash.match(/^#\/dir\/(.+)$/)||[])[1];
   if(cur) renderDir(cur);
 }
@@ -684,6 +847,7 @@ function delDir(id){
   ITEMS = ITEMS.filter(function(x){return ids.indexOf(x.dir)===-1});
   rebuildDirs();buildTree();
   toast('目录「'+d.name+'」已删除');
+  saveCloud();
   goHome();
 }
 
@@ -745,14 +909,35 @@ function submitAdd(dirId){
     var id = 'i'+(++nid);
     var today = new Date().toISOString().slice(0,10);
     var blobUrl = URL.createObjectURL(f);
-    var fileContent = '';
-    if(type==='md'||type==='txt'||type==='code'){
-      var reader = new FileReader();
-      reader.onload = function(){ ITEMS.find(function(d){return d.id===id}).fileContent = reader.result; };
-      reader.readAsText(f);
+    var item = {id:id,title:title,desc:desc,type:type,size:size,dir:dirId,date:today,fileBlob:blobUrl,fileName:f.name,downloads:0};
+    var tasks = [];
+    if(KB.url&&KB.key){ // 云端模式：文件先上传到云端存储，关闭网页后依然可预览/下载
+      tasks.push(new Promise(function(res){
+        uploadCloudFile(f, id+'/'+f.name, function(err,url){
+          if(err){ toast('文件上传云端失败，请重试','error'); res(false); return; }
+          item.file_url = url;
+          res(true);
+        });
+      }));
     }
-    ITEMS.push({id:id,title:title,desc:desc,type:type,size:size,dir:dirId,date:today,fileBlob:blobUrl,fileName:f.name,downloads:0});
-    toast('文件「'+title+'」已上传');
+    if(type==='md'||type==='txt'||type==='code'){ // 文本类：读取内容，供在线预览与AI检索
+      tasks.push(new Promise(function(res){
+        var reader = new FileReader();
+        reader.onload = function(){ item.fileContent = reader.result; res(true); };
+        reader.onerror = function(){ res(true); };
+        reader.readAsText(f);
+      }));
+    }
+    Promise.all(tasks).then(function(rs){
+      if(rs.indexOf(false)>-1){ $('add-overlay').remove(); return; }
+      ITEMS.push(item);
+      saveCloud(function(){
+        if($('add-overlay')) $('add-overlay').remove();
+        renderDir(dirId);
+        toast('文件「'+title+'」已上传');
+      });
+    });
+    return;
   } else {
     var title = $('antitle').value.trim();
     var desc = $('andesc').value.trim();
@@ -760,7 +945,8 @@ function submitAdd(dirId){
     if(!title||!content){toast('请填写标题和内容','error');return}
     var id = 'i'+(++nid);
     var today = new Date().toISOString().slice(0,10);
-    ITEMS.push({id:id,title:title,desc:desc,type:'note',size:'-',dir:dirId,date:today});
+    ITEMS.push({id:id,title:title,desc:desc,type:'note',size:'-',dir:dirId,date:today,fileContent:content});
+    saveCloud();
     toast('笔记「'+title+'」已保存');
   }
   $('add-overlay').remove();
@@ -775,6 +961,7 @@ function delItem(id){
   if(!confirm('确定要删除此项吗？'))return;
   ITEMS = ITEMS.filter(function(d){return d.id!==id});
   toast('已删除');
+  saveCloud();
   goHome();
 }
 
@@ -805,7 +992,7 @@ function toggleDir(id){
 function renameDir(id,nm){
   if(!nm.trim())return;
   var d = allDirs.find(function(d){return d.id===id});
-  if(d&&d.name!==nm.trim()){d.name=nm.trim();rebuildDirs();buildTree()}
+  if(d&&d.name!==nm.trim()){d.name=nm.trim();rebuildDirs();buildTree();saveCloud();}
 }
 
 // ============================================================
