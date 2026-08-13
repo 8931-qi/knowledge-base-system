@@ -41,7 +41,7 @@ textarea.input{resize:vertical;min-height:80px}
 .badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}
 .badge-pdf{background:#dbeafe;color:#1d4ed8}.badge-md{background:#f0fdf4;color:#15803d}
 .badge-word{background:#fef2f2;color:#dc2626}.badge-txt{background:#f1f5f9;color:#475569}
-.badge-note{background:#fef3c7;color:#b45309}.badge-zip{background:#cffafe;color:#0e7490}.badge-exe{background:#ffedd5;color:#c2410c}.badge-office{background:#ecfdf5;color:#047857}.badge-code{background:#faf5ff;color:#6d28d9}.badge-audio{background:#fdf2f8;color:#be185d}.badge-video{background:#ede9fe;color:#6d28d9}.badge-file{background:#f1f5f9;color:#334155}
+.badge-note{background:#fef3c7;color:#b45309}.badge-zip{background:#cffafe;color:#0e7490}.badge-exe{background:#ffedd5;color:#c2410c}.badge-office{background:#ecfdf5;color:#047857}.badge-code{background:#faf5ff;color:#6d28d9}.badge-audio{background:#fdf2f8;color:#be185d}.badge-video{background:#ede9fe;color:#6d28d9}.badge-file{background:#f1f5f9;color:#334155}.badge-local{background:#fff7ed;color:#c2410c;border:1px dashed #fdba74}
 .app-layout{display:flex;height:100vh;overflow:hidden}
 .sidebar{width:var(--sidebar-w);border-right:1px solid var(--border);background:var(--card);display:flex;flex-direction:column;flex-shrink:0;overflow:hidden}
 .sidebar-header{display:flex;align-items:center;justify-content:space-between;padding:0 12px;height:48px;border-bottom:1px solid var(--border);flex-shrink:0}
@@ -462,16 +462,26 @@ function syncCloud(){
 }
 
 // 上传文件到云端存储，成功后返回公开访问地址
-function uploadCloudFile(file, path, cb){
+function uploadCloudFile(file, path, cb, opts){
+  opts = opts||{};
   var b = cloudBase();
-  fetch(b+'/storage/v1/object/kb-files/'+encodeURIComponent(path), {
+  var safePath = path.split('/').map(encodeURIComponent).join('/');
+  fetch(b+'/storage/v1/object/kb-files/'+safePath, {
     method:'POST',
     headers:{'apikey':KB.key,'Authorization':'Bearer '+KB.key,'Content-Type':file.type||'application/octet-stream','x-upsert':'true'},
     body:file
   }).then(function(r){
-    if(r.ok||r.status===200) cb(null, b+'/storage/v1/object/public/kb-files/'+encodeURIComponent(path));
-    else cb(new Error('status '+r.status), null);
-  }).catch(function(e){ cb(e, null); });
+    if(r.ok||r.status===200||r.status===201){
+      cb(null, b+'/storage/v1/object/public/kb-files/'+safePath);
+    } else {
+      r.text().then(function(txt){
+        var msg = '上传失败 ' + r.status;
+        try{ var j=JSON.parse(txt); if(j.message||j.error_description) msg+='：'+(j.message||j.error_description); }catch(e){}
+        console.error('[KB upload]', r.status, txt);
+        cb(new Error(msg), null);
+      }).catch(function(){ cb(new Error('status '+r.status), null); });
+    }
+  }).catch(function(e){ console.error('[KB upload] network', e); cb(e, null); });
 }
 
 // 下载次数 +1（公开接口，游客下载也能累加并同步给所有人）
@@ -510,6 +520,7 @@ var nid = 100;
 // ============================================================
 function $(id){return document.getElementById(id)}
 function esc(s){return(String(s||'')).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+function localBadge(d){ return d._localOnly ? '<span class="badge badge-local" title="仅保存在当前浏览器，关闭网页或换设备后文件将丢失">本地</span>' : ''; }
 function hl(t,q){if(!q||!t)return esc(t);return esc(t).replace(new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'),'<mark class="mark">$1</mark>')}
 function admin(){return USER==='admin'}
 function toast(m,t){var c=$('toast'),e=document.createElement('div');e.style.cssText='padding:12px 20px;border-radius:8px;color:#fff;font-size:13px;font-weight:500;box-shadow:0 4px 16px rgba(0,0,0,.15);animation:si .3s;background:'+(t==='error'?'#dc2626':'#16a34a');e.textContent=m;c.appendChild(e);setTimeout(function(){e.style.opacity='0';e.style.transition='opacity .3s';setTimeout(function(){e.remove()},300)},2500)}
@@ -675,7 +686,7 @@ function renderDoc(id){
     (dir?'<span style="color:var(--muted)">/</span><a href="#" onclick="goDir(\''+dir.id+'\');return false">'+esc(dir.name)+'</a>':'') +
     '<span style="color:var(--muted)">/</span><span class="curr">'+esc(doc.title)+'</span></div>' +
     '<div class="doc-header"><h1>'+esc(doc.title)+'</h1>'+(doc.desc?'<p class="desc">'+esc(doc.desc)+'</p>':'')+
-    '<div class="meta"><span class="badge '+tb+'">'+tl+'</span>'+
+    '<div class="meta"><span class="badge '+tb+'">'+tl+'</span>'+localBadge(doc)+
     (dir?'<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'+esc(dir.name)+'</span>':'')+
     '<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>'+doc.size+'</span>'+
     '<span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:4px"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>'+doc.date+'</span>'+
@@ -883,6 +894,9 @@ function switchAddTab(t,btn){
 }
 
 function submitAdd(dirId){
+  if(window._submittingAdd){ return; }
+  window._submittingAdd = true;
+  setTimeout(function(){ window._submittingAdd = false; }, 3000);
   var isFile = !$('add-file').classList.contains('hidden');
   if(isFile){
     var inp = $('afile');
@@ -913,11 +927,20 @@ function submitAdd(dirId){
     var tasks = [];
     if(KB.url&&KB.key){ // 云端模式：文件先上传到云端存储，关闭网页后依然可预览/下载
       tasks.push(new Promise(function(res){
-        uploadCloudFile(f, id+'/'+f.name, function(err,url){
-          if(err){ toast('文件上传云端失败，请重试','error'); res(false); return; }
-          item.file_url = url;
-          res(true);
-        });
+        var attempts = 0;
+        var tryUpload = function(){
+          attempts++;
+          uploadCloudFile(f, id+'/'+f.name, function(err,url){
+            if(!err){ item.file_url = url; res(true); return; }
+            if(attempts < 2){ tryUpload(); return; }
+            // 重试仍失败 → 自动降级为本地存储（文件在本设备可预览/下载，关闭后失效）
+            console.warn('[KB] cloud upload failed, fallback to local', err);
+            item._localOnly = true;
+            toast('云端上传失败，已暂存本地（关闭网页后该文件会丢失）','error');
+            res(true);
+          });
+        };
+        tryUpload();
       }));
     }
     if(type==='md'||type==='txt'||type==='code'){ // 文本类：读取内容，供在线预览与AI检索
@@ -1001,7 +1024,7 @@ function renameDir(id,nm){
 function itemCard(d){
   var ic = {pdf:{bg:'#2563eb',l:'PDF'},md:{bg:'#16a34a',l:'M'},word:{bg:'#dc2626',l:'W'},txt:{bg:'#64748b',l:'T'},note:{bg:'#d97706',l:'笔'},image:{bg:'#7c3aed',l:'IMG'},zip:{bg:'#0891b2',l:'ZIP'},exe:{bg:'#ea580c',l:'EXE'},office:{bg:'#059669',l:'OFF'},code:{bg:'#6d28d9',l:'CODE'},audio:{bg:'#be185d',l:'♪'},video:{bg:'#9333ea',l:'▶'},file:{bg:'#6b7280',l:'FILE'}};
   var i = ic[d.type]||{bg:'#6b7280',l:'?'};
-  return '<div class="card card-hover" onclick="goDoc(\''+d.id+'\')"><div class="doc-card"><div class="ficon" style="background:'+i.bg+'">'+i.l+'</div><div class="info"><div class="ttl truncate">'+esc(d.title)+'</div><div class="meta"><span>'+d.date+'</span><span>'+d.size+'</span><span class="dl-count"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'+(d.downloads||0)+'</span></div></div></div></div>';
+  return '<div class="card card-hover" onclick="goDoc(\''+d.id+'\')"><div class="doc-card"><div class="ficon" style="background:'+i.bg+'">'+i.l+'</div><div class="info"><div class="ttl truncate">'+esc(d.title)+'</div><div style="display:flex;gap:4px;align-items:center;margin-top:2px">'+localBadge(d)+'</div><div class="meta"><span>'+d.date+'</span><span>'+d.size+'</span><span class="dl-count"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'+(d.downloads||0)+'</span></div></div></div></div>';
 }
 
 function listItem(d){
@@ -1010,7 +1033,7 @@ function listItem(d){
   var tn = {pdf:'PDF',md:'Markdown',word:'Word',txt:'TXT',note:'笔记',image:'图片',zip:'压缩包',exe:'安装包',office:'办公文档',code:'代码',audio:'音频',video:'视频',file:'文件'}[d.type]||'文件';
   var bc = {pdf:'badge-pdf',md:'badge-md',word:'badge-word',txt:'badge-txt',note:'badge-note',image:'badge-image',zip:'badge-zip',exe:'badge-exe',office:'badge-office',code:'badge-code',audio:'badge-audio',video:'badge-video',file:'badge-file'}[d.type]||'badge-file';
   return '<div class="card card-hover" onclick="goDoc(\''+d.id+'\')"><div style="display:flex;align-items:center;padding:12px 16px;gap:12px"><div class="ficon" style="width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700;flex-shrink:0;background:'+i.bg+'">'+i.l+'</div>' +
-    '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;margin-bottom:2px"><span class="badge '+bc+'">'+tn+'</span></div><p style="font-size:13px;font-weight:500;margin-top:2px" class="truncate">'+esc(d.title)+'</p><div style="font-size:12px;color:var(--muted);margin-top:2px"><span>'+d.date+'</span><span style="margin-left:12px">'+d.size+'</span><span class="dl-count" style="margin-left:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'+(d.downloads||0)+'</span></div></div>' +
+    '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;margin-bottom:2px"><span class="badge '+bc+'">'+tn+'</span>'+localBadge(d)+'</div><p style="font-size:13px;font-weight:500;margin-top:2px" class="truncate">'+esc(d.title)+'</p><div style="font-size:12px;color:var(--muted);margin-top:2px"><span>'+d.date+'</span><span style="margin-left:12px">'+d.size+'</span><span class="dl-count" style="margin-left:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'+(d.downloads||0)+'</span></div></div>' +
     '<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();goDoc(\''+d.id+'\')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> 预览</button>' +
     (admin()?'<button class="btn btn-danger-outline btn-sm" onclick="event.stopPropagation();delItem(\''+d.id+'\')"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></button>':'') +
     '</div></div>';
@@ -1023,7 +1046,7 @@ function searchCard(d,q){
   var tn = {pdf:'PDF',md:'Markdown',word:'Word',txt:'TXT',note:'笔记',image:'图片',zip:'压缩包',exe:'安装包',office:'办公文档',code:'代码',audio:'音频',video:'视频',file:'文件'}[d.type]||'文件';
   var bc = {pdf:'badge-pdf',md:'badge-md',word:'badge-word',txt:'badge-txt',note:'badge-note',image:'badge-image',zip:'badge-zip',exe:'badge-exe',office:'badge-office',code:'badge-code',audio:'badge-audio',video:'badge-video',file:'badge-file'}[d.type]||'badge-file';
   return '<div class="card"><div style="display:flex;align-items:flex-start;padding:16px;gap:12px"><div class="ficon" style="width:36px;height:36px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:700;flex-shrink:0;background:'+i.bg+'">'+i.l+'</div>' +
-    '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span class="badge '+bc+'">'+tn+'</span>'+(dir?'<span style="font-size:12px;color:var(--muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'+esc(dir.name)+'</span>':'')+'</div>' +
+    '<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px;margin-bottom:4px"><span class="badge '+bc+'">'+tn+'</span>'+localBadge(d)+(dir?'<span style="font-size:12px;color:var(--muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align:middle;margin-right:2px"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'+esc(dir.name)+'</span>':'')+'</div>' +
     '<a href="#" onclick="goDoc(\''+d.id+'\');return false" style="font-size:14px;font-weight:500;color:var(--primary);text-decoration:none">'+hl(d.title,q)+'</a>' +
     (d.desc?'<p style="font-size:13px;color:var(--muted);margin-top:4px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical">'+hl(d.desc,q)+'</p>':'') +
     '<div style="font-size:12px;color:var(--muted);margin-top:6px"><span>'+d.date+'</span><span style="margin-left:12px">'+d.size+'</span><span class="dl-count" style="margin-left:12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>'+(d.downloads||0)+'</span></div></div>' +
